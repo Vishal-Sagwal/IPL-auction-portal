@@ -9,7 +9,7 @@ services:
       - "5433:5432"
 
   backend:
-    image: your-dockerhub-username/teampool-backend:latest
+    image: vishalsagwal/teampool-backend:latest
     environment:
       DB_HOST: postgres
       DB_PORT: 5432
