@@ -91,8 +91,10 @@ router.get("/", async (req, res) => {
          ft.price,
          p.id   AS player_id,
          p.name AS player_name,
-         p.role, p.team, p.matches, p.runs, p.wickets, p.base_price
-         f.name as franchise_name
+         p.role, p.team, p.matches, p.runs, p.wickets, p.base_price,
+         f.name as franchise_name,
+         f.owner AS franchise_owner,
+         f.coach AS franchise_coach
          FROM franchise_teams AS ft
          INNER JOIN players AS p ON p.id = ft.player_id
          INNER JOIN franchises AS f on f.id = ft.franchise_id

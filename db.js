@@ -31,6 +31,11 @@ const pool = new Pool({
   user: process.env.DB_USER || "postgres",
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME || "TeamPoolDB",
+  // Key configurations
+  min: 0,                    // Do not maintain idle connections
+  idleTimeoutMillis: 30000,  // Close connections after 30 seconds idle
+  connectionTimeoutMillis: 10000,
+  keepAlive: true,
 });
 
 pool.on("error", (err) => {

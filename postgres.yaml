@@ -7,10 +7,13 @@ services:
       POSTGRES_DB: ${DB_NAME:-TeamPoolDB}
     ports:
       - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
 
   backend:
     image: vishalsagwal/teampool-backend:latest
     environment:
+      PORT: 8000
       DB_HOST: postgres
       DB_PORT: 5432
       DB_USER: ${DB_USER:-postgres}
@@ -34,5 +37,11 @@ services:
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD}
     ports:
       - "5050:80"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
     depends_on:
       - postgres
+    
+volumes:
+  pgdata:
+  pgadmin_data:
