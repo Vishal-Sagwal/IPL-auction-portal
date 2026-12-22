@@ -126,7 +126,9 @@ router.get("/", async (req, res) => {
               p.wickets,
               p.base_price,
               ft.price,
-              ft.price_locked
+              ft.price_locked,
+              ft.id as player_franchise_team_id,
+              ft.franchise_id
        FROM players AS p
        LEFT JOIN franchise_teams AS ft ON p.id = ft.player_id
        ${whereSql}

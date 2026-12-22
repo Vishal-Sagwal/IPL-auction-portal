@@ -65,6 +65,16 @@ router.post("/", requireAdmin, async (req, res) => {
       });
     }
 
+    const squadCountRes = await pool.query(
+      `SELECT COUNT(*)::int AS count FROM franchise_teams WHERE franchise_id = $1`,
+      [franchise_id],
+    );
+    if (squadCountRes.rows[0].count >= 15) {
+      return res.status(400).json({
+        message: "Team squad is already full, release player to get this one",
+      });
+    }
+
     const result = await pool.query(
       `INSERT INTO franchise_teams (franchise_id, player_id, price) VALUES ($1, $2, $3) RETURNING *`,
       [franchise_id, player_id, p],
@@ -122,7 +132,7 @@ router.get("/", async (req, res) => {
         runs: row.runs,
         wickets: row.wickets,
         price: row.price,
-        base_price: row.base_price
+        base_price: row.base_price,
       });
     }
 
@@ -152,15 +162,13 @@ router.get("/:id", async (req, res) => {
         .json({ message: "This Franchise does not exists" });
     }
     const result = await pool.query(
-      `SELECT ft.id, ft.price, p.name as player_name, p.matches, p.team, p.runs, p.wickets, p.role, p.base_price, f.name as franchise_name, f.owner, f.coach FROM franchise_teams as ft LEFT JOIN players as p on ft.player_id = p.id LEFT JOIN franchises as f on ft.franchise_id=f.id WHERE ft.franchise_id=$1`,
+      `SELECT ft.id, ft.price, ft.is_active,  ft.price_locked, p.name as player_name, p.matches, p.team, p.runs, p.wickets, p.role, p.base_price, f.name as franchise_name, f.owner, f.coach FROM franchise_teams as ft LEFT JOIN players as p on ft.player_id = p.id LEFT JOIN franchises as f on ft.franchise_id=f.id WHERE ft.franchise_id=$1 AND ft.price_locked = true`,
       [franchise_id],
     );
-    res
-      .status(200)
-      .json({
-        team: result.rows,
-        message: `${isFranchise.rows[0].name} team fetched successfully`,
-      });
+    res.status(200).json({
+      team: result.rows,
+      message: `${isFranchise.rows[0].name} team fetched successfully`,
+    });
   } catch (error) {
     console.log(error);
     res.status(500).json({ message: "server error" });
@@ -225,32 +233,27 @@ router.get("/:id", async (req, res) => {
 //   }
 // });
 
-
 // delete/release player from franchise
 
 router.patch("/:id", requireAdmin, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
-    const { price, is_active, price_locked } = req.body;
+    const { price, is_active, price_locked, franchise_id } = req.body;
 
     if (!id) {
       return res.status(400).json({ message: "must send the id" });
     }
 
-    // Build dynamic SET clause based on provided fields
-    const updates = [];
-    const values = [];
-    let paramIndex = 1;
-
     // Fetch existing data first
     const existingData = await pool.query(
-      `SELECT ft.price, ft.is_active, ft.price_locked, f.remaining_budget, 
-              f.id as franchise_id, p.base_price, p.id as player_id 
-       FROM franchise_teams as ft 
-       LEFT JOIN franchises as f on ft.franchise_id = f.id 
-       LEFT JOIN players as p ON ft.player_id = p.id 
+      `SELECT ft.price, ft.is_active, ft.price_locked, ft.franchise_id,
+              f.remaining_budget, f.id as franchise_id_ref,
+              p.base_price, p.id as player_id
+       FROM franchise_teams as ft
+       LEFT JOIN franchises as f on ft.franchise_id = f.id
+       LEFT JOIN players as p ON ft.player_id = p.id
        WHERE ft.id = $1`,
-      [id]
+      [id],
     );
 
     if (existingData.rowCount === 0) {
@@ -261,9 +264,42 @@ router.patch("/:id", requireAdmin, async (req, res) => {
 
     const current = existingData.rows[0];
     const currentPrice = parseInt(current.price);
-    const remainingBudget = parseInt(current.remaining_budget);
+    const currentFranchiseId = parseInt(current.franchise_id);
+    const oldRemainingBudget = parseInt(current.remaining_budget);
 
-    // Handle price update with all validations
+    // Resolve target franchise (defaults to current)
+    const targetFranchiseId =
+      franchise_id !== undefined ? Number(franchise_id) : currentFranchiseId;
+
+    if (franchise_id !== undefined) {
+      if (!targetFranchiseId || isNaN(targetFranchiseId)) {
+        return res.status(400).json({ message: "Invalid franchise_id" });
+      }
+      // Verify target franchise exists
+      const fr = await pool.query(
+        `SELECT id, remaining_budget FROM franchises WHERE id = $1`,
+        [targetFranchiseId],
+      );
+      if (fr.rowCount === 0) {
+        return res.status(404).json({ message: "Franchise does not exist" });
+      }
+    }
+
+    const franchiseChanged = targetFranchiseId !== currentFranchiseId;
+
+    if (franchiseChanged) {
+      const squadCountRes = await pool.query(
+        `SELECT COUNT(*)::int AS count FROM franchise_teams WHERE franchise_id = $1`,
+        [targetFranchiseId],
+      );
+      if (squadCountRes.rows[0].count >= 15) {
+        return res.status(400).json({
+          message: "Team squad is already full, release player to get this one",
+        });
+      }
+    }
+
+    // Handle price update with validations
     let newPrice = currentPrice;
     if (price !== undefined) {
       const p = Number(price);
@@ -279,50 +315,88 @@ router.patch("/:id", requireAdmin, async (req, res) => {
           .status(400)
           .json({ message: "Bid price must be greater than base price" });
       }
-      if (p > remainingBudget + currentPrice) {
+      newPrice = p;
+    }
+
+    // Budget validation for the target franchise.
+    // If the franchise is changing, the target franchise's budget is
+    // untouched by this player, so it must cover the full newPrice.
+    // If staying on the same franchise, refund the currentPrice first.
+    if (franchiseChanged) {
+      const targetBudgetRes = await pool.query(
+        `SELECT remaining_budget FROM franchises WHERE id = $1`,
+        [targetFranchiseId],
+      );
+      const targetBudget = parseInt(targetBudgetRes.rows[0].remaining_budget);
+      if (newPrice > targetBudget) {
         return res
           .status(400)
           .json({ message: "Out of budget for this franchise" });
       }
-      newPrice = p;
-      updates.push(`price = $${paramIndex++}`);
-      values.push(p);
+    } else if (price !== undefined) {
+      // Same franchise: same rule you already had
+      if (newPrice > oldRemainingBudget + currentPrice) {
+        return res
+          .status(400)
+          .json({ message: "Out of budget for this franchise" });
+      }
     }
 
-    // Handle is_active update
+    // Build dynamic SET clause
+    const updates = [];
+    const values = [];
+    let paramIndex = 1;
+
+    if (price !== undefined) {
+      updates.push(`price = $${paramIndex++}`);
+      values.push(newPrice);
+    }
     if (is_active !== undefined) {
       updates.push(`is_active = $${paramIndex++}`);
       values.push(is_active);
     }
-
-    // Handle price_locked update
     if (price_locked !== undefined) {
       updates.push(`price_locked = $${paramIndex++}`);
       values.push(price_locked);
     }
-
-    // If no fields provided, return error
-    if (updates.length === 0) {
-      return res
-        .status(400)
-        .json({ message: "At least one field (price, is_active, price_locked) is required" });
+    if (franchise_id !== undefined) {
+      updates.push(`franchise_id = $${paramIndex++}`);
+      values.push(targetFranchiseId);
     }
 
-    // Add id as the last parameter
+    if (updates.length === 0) {
+      return res.status(400).json({
+        message:
+          "At least one field (price, is_active, price_locked, franchise_id) is required",
+      });
+    }
+
     values.push(id);
     const idParam = paramIndex;
 
     const result = await pool.query(
       `UPDATE franchise_teams SET ${updates.join(", ")} WHERE id = $${idParam} RETURNING *`,
-      values
+      values,
     );
 
-    // Update remaining budget only if price changed
-    if (price !== undefined) {
-      const newRemainingBudget = remainingBudget + currentPrice - newPrice;
+    // Rebalance budgets
+    if (franchiseChanged) {
+      // Refund old franchise entirely
+      await pool.query(
+        `UPDATE franchises SET remaining_budget = remaining_budget + $1 WHERE id = $2`,
+        [currentPrice, currentFranchiseId],
+      );
+      // Charge new franchise the new price
+      await pool.query(
+        `UPDATE franchises SET remaining_budget = remaining_budget - $1 WHERE id = $2`,
+        [newPrice, targetFranchiseId],
+      );
+    } else if (price !== undefined) {
+      // Same franchise, price changed: adjust by delta
+      const newRemainingBudget = oldRemainingBudget + currentPrice - newPrice;
       await pool.query(
         `UPDATE franchises SET remaining_budget = $1 WHERE id = $2`,
-        [newRemainingBudget, current.franchise_id]
+        [newRemainingBudget, currentFranchiseId],
       );
     }
 
@@ -336,22 +410,29 @@ router.patch("/:id", requireAdmin, async (req, res) => {
   }
 });
 
-router.delete("/:id", requireAdmin, async(req, res)=>{
-    try {
-       const id = parseInt(req.params.id)
-       if(!id){
-        return res.status(400).json({message: "Id is must here"})
-       } 
-       const isRecord = await pool.query(`SELECT ft.price, f.name as franchise_name FROM franchise_teams as ft LEFT JOIN franchises as f ON ft.franchise_id=f.id WHERE ft.id=$1`, [id])
-       if(isRecord.rowCount === 0){
-        return res.status(404).json({message: "Record not found"})
-       }
-       await pool.query(`DELETE FROM franchise_teams WHERE id=$1`, [id])
-       res.status(200).json({message: `Player released from ${isRecord.rows[0].franchise_name} franchise successfully` })
-    } catch (error) {
-        console.log(error);
-        res.status(500).json({ message: "server error" });
+router.delete("/:id", requireAdmin, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ message: "Id is must here" });
     }
-})
+    const isRecord = await pool.query(
+      `SELECT ft.price, f.name as franchise_name FROM franchise_teams as ft LEFT JOIN franchises as f ON ft.franchise_id=f.id WHERE ft.id=$1`,
+      [id],
+    );
+    if (isRecord.rowCount === 0) {
+      return res.status(404).json({ message: "Record not found" });
+    }
+    await pool.query(`DELETE FROM franchise_teams WHERE id=$1`, [id]);
+    res
+      .status(200)
+      .json({
+        message: `Player released from ${isRecord.rows[0].franchise_name} franchise successfully`,
+      });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ message: "server error" });
+  }
+});
 
 export default router;
