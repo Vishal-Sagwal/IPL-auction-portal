@@ -26,6 +26,7 @@ const seed = async () => {
             matches INT DEFAULT 0,
             runs INT DEFAULT 0,
             wickets INT DEFAULT 0,
+            is_foreign_player BOOLEAN NOT NULL DEFAULT FALSE,
             created_at TIMESTAMP DEFAULT NOW(),
             updated_at TIMESTAMP DEFAULT NOW(),
             base_price NUMERIC(14,2) NOT NULL DEFAULT 0
@@ -51,7 +52,7 @@ const seed = async () => {
             franchise_id INT NOT NULL REFERENCES franchises(id) ON DELETE CASCADE,
             player_id INT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
             price NUMERIC(14,2) DEFAULT 0,
-            is_active BOOLEAN DEFAULT TRUE,
+            is_active BOOLEAN DEFAULT FALSE,
             created_at TIMESTAMP DEFAULT NOW(),
             updated_at TIMESTAMP DEFAULT NOW(),
             price_locked BOOLEAN NOT NULL DEFAULT FALSE,
@@ -81,20 +82,27 @@ const seed = async () => {
 
   if (parseInt(playersCount.rows[0].count) === 0) {
     const players = [
-      ["Virat Kohli", "Batsman", "India", 500, 25000, 4, 10000],
-      ["Jasprit Bumrah", "Bowler", "India", 300, 200, 400, 8000],
-      ["Ben Stokes", "All-Rounder", "England", 250, 5000, 200, 2000],
-      ["Joe Root", "Batsman", "England", 350, 18000, 30, 3000],
-      ["Steve Smith", "Batsman", "Australia", 400, 19000, 5, 3000],
-      ["Pat Cummins", "Bowler", "Australia", 300, 1000, 350, 5000],
-      ["Kane Williamson", "Batsman", "New Zealand", 350, 17000, 10, 4000],
-      ["Shakib Al Hasan", "All-Rounder", "Bangladesh", 400, 7000, 300, 2000],
-      ["Rashid Khan", "Bowler", "Afghanistan", 220, 1200, 350, 4000],
+      ["Virat Kohli", "Batsman", "India", 500, 25000, 4, 10000, false],
+      ["Jasprit Bumrah", "Bowler", "India", 300, 200, 400, 8000, false],
+      ["Ben Stokes", "All-Rounder", "England", 250, 5000, 200, 2000, true],
+      ["Joe Root", "Batsman", "England", 350, 18000, 30, 3000, true],
+      ["Steve Smith", "Batsman", "Australia", 400, 19000, 5, 3000, true],
+      ["Pat Cummins", "Bowler", "Australia", 300, 1000, 350, 5000, true],
+      ["Kane Williamson", "Batsman", "New Zealand", 350, 17000, 10, 4000, true],
+      ["Shakib Al Hasan", "All-Rounder", "Bangladesh", 400, 7000, 300, 2000, true],
+      ["Rashid Khan", "Bowler", "Afghanistan", 220, 1200, 350, 4000, true],
+      ["Rishab Pant", "Wicket-Keeper", "India", 150, 3900, 10, 9000, false],
+      ["Shivam Dube", "All-Rounder", "India", 110, 1900, 100, 6000, false],
+      ["Ashwin", "All-Rounder", "India", 190, 2900, 220, 8000, false],
+      ["Ravinder Jadeja", "All-Rounder", "India", 150, 2900, 140, 9000, false],
+      ["Tom Latham", "Wicket-Keeper", "New Zealand", 60, 1900, 0, 3000, true],
+      ["Tom bundell", "Wicket-Keeper", "England", 40, 1900, 0, 3000, true],
+      ["Sam Curun", "All-Rounder", "England", 90, 1900, 90, 5000, true],
     ];
 
     for (const p of players) {
       await pool.query(
-        "INSERT INTO players (name, role, team, matches, runs, wickets, base_price) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO players (name, role, team, matches, runs, wickets, base_price, is_foreign_player) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         p,
       );
     }

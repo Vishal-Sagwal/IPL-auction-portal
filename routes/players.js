@@ -125,6 +125,7 @@ router.get("/", async (req, res) => {
               p.runs,
               p.wickets,
               p.base_price,
+              p.is_foreign_player,
               ft.price,
               ft.price_locked,
               ft.id as player_franchise_team_id,
@@ -200,7 +201,13 @@ router.post('/', requireAdmin, async(req, res)=>{
             return res.status(500).json({message: "stats can not be negative"})
         }
 
-        const result = await pool.query(`INSERT INTO players (name, role, team, matches, runs, wickets, base_price) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`, [name.trim(), role.trim(), team.trim(), m, r, w, bp])
+        let is_foreign_player;
+        if(team === "India"){
+          is_foreign_player = false  
+        }else{
+          is_foreign_player = true
+        }
+        const result = await pool.query(`INSERT INTO players (name, role, team, matches, runs, wickets, base_price, is_foreign_player) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`, [name.trim(), role.trim(), team.trim(), m, r, w, bp, is_foreign_player])
         res.status(201).json({player: result.rows[0], message: "Player created successfully"})
     } catch (error) {
         console.error(error)
@@ -228,9 +235,14 @@ router.put('/:id', requireAdmin, async(req, res)=>{
         if(m<0 || w<0 || r<0 || bp<0){
             return res.status(500).json({message: "stats can not be negative"})
         }
-
-        const result = await pool.query(`UPDATE players SET name=$1, role=$2, team=$3, matches=$4, runs=$5, wickets=$6, base_price=$7 WHERE id=$8 RETURNING *`,
-            [name.trim(), role.trim(), team.trim(), m, r, w, bp, id]
+        let is_foreign_player;
+        if(team === "India"){
+          is_foreign_player = false  
+        }else{
+          is_foreign_player = true
+        }
+        const result = await pool.query(`UPDATE players SET name=$1, role=$2, team=$3, matches=$4, runs=$5, wickets=$6, base_price=$7, is_foreign_player=$8 WHERE id=$9 RETURNING *`,
+            [name.trim(), role.trim(), team.trim(), m, r, w, bp, is_foreign_player, id]
         )
         if(result.rowCount === 0){
             return res.status(404).json({message: "Player not found"})
