@@ -22,6 +22,13 @@ app.use(cors({
 app.use(cookieParser());
 app.use(express.json());
 
+app.post("/api/admin/seed", async (req, res) => {
+  if (req.headers["x-seed-secret"] !== process.env.SEED_SECRET) {
+    return res.status(403).json({ error: "Forbidden" });
+  }
+  // Execute your seed logic
+  res.json({ ok: true });
+});
 
 
 app.use("/api/auth", authRoutes)
