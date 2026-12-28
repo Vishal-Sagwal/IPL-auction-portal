@@ -8,7 +8,7 @@ import authRoutes from "./routes/auth.js"
 import playersRoutes from "./routes/players.js"
 import franchisesRoutes from "./routes/franchises.js"
 import teamsRoutes from "./routes/teams.js"
-
+import { runSeed } from "./seedFunction.js";
 
 dotenv.config();
 
@@ -22,12 +22,18 @@ app.use(cors({
 app.use(cookieParser());
 app.use(express.json());
 
+
 app.post("/api/admin/seed", async (req, res) => {
   if (req.headers["x-seed-secret"] !== process.env.SEED_SECRET) {
     return res.status(403).json({ error: "Forbidden" });
   }
-  // Execute your seed logic
-  res.json({ ok: true });
+  try {
+    await runSeed();
+    res.json({ ok: true, message: "Seed completed" });
+  } catch (error) {
+    console.error("Seed error:", error);
+    res.status(500).json({ ok: false, error: error.message });
+  }
 });
 
 
